@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256">
+  <title>Original 04 application icon, blue CRT variant</title>
+  <defs>
+    <radialGradient id="glass" cx="50%" cy="45%" r="72%">
+      <stop stop-color="#092558"/>
+      <stop offset="1" stop-color="#02051c"/>
+    </radialGradient>
+    <linearGradient id="phosphor" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#a1f7ff"/>
+      <stop offset=".48" stop-color="#59e8fb"/>
+      <stop offset="1" stop-color="#29bafa"/>
+    </linearGradient>
+    <pattern id="scanlines" patternUnits="userSpaceOnUse" width="4" height="5">
+      <path d="M0 3h4v1.5H0z" fill="#02051c" opacity=".29"/>
+      <path d="M0 0h4v.65H0z" fill="#a1f7ff" opacity=".09"/>
+    </pattern>
+    <filter id="bloom" x="-.2" y="-.2" width="1.4" height="1.4">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <path id="digits" fill-rule="evenodd"
+          d="M59 67H114L128 84L115 164L96 183H44L31 166L44 85Z M67 89L55 160H92L104 89Z
+             M164 68H190L153 130H182L192 99H214L204 130H224L220 151H200L194 183H171L178 151H126L130 132Z"/>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="50" fill="url(#glass)"/>
+  <g id="glow-detail" fill="#0080e8" opacity=".8" filter="url(#bloom)">
+    <rect x="19" y="19" width="218" height="218" rx="39" fill="none" stroke="#0080e8" stroke-width="8"/>
+    <use xlink:href="#digits"/>
+  </g>
+  <rect x="19" y="19" width="218" height="218" rx="39" fill="none" stroke="#58e9ff" stroke-width="4"/>
+  <use xlink:href="#digits" fill="url(#phosphor)"/>
+  <path d="M54 201H200L192 208H48Z" fill="#2bbbf3" opacity=".73"/>
+  <g id="scan-detail">
+    <rect x="23" y="23" width="210" height="210" rx="35" fill="url(#scanlines)"/>
+    <path d="M28 148H228V151H28Z" fill="#66e8ff" opacity=".18"/>
+  </g>
+</svg>

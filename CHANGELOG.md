@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 2.2.4 Beta
+
+[Release and installer](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/releases/tag/v2.2.4-beta)
+
+- The app, launcher and installer use an original blue "04" icon instead of a redrawn ISAF
+  emblem, so the project ships no artwork from the game (#12). Editable source:
+  `runtime/ac4-icon.svg`.
+
 ## 2.2.3 Beta
 
 [Release and installer](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/releases/tag/v2.2.3-beta)
