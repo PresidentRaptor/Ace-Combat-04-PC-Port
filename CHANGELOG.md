@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A GPU that stops drawing (device lost, or a hang where no frame reaches the window for 15
+  seconds) no longer leaves a black window with the game running behind it: the log names
+  the failing step and the GPU, an error message is shown and the game exits (#10).
+- The log records the GPU's vendor, device id and driver version, and when the first frame
+  reached the screen, so black-screen reports can be told apart (#10).
+
 ## 2.2.3 Beta
 
 [Release and installer](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/releases/tag/v2.2.3-beta)
