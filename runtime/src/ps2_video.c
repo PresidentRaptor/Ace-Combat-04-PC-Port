@@ -1208,7 +1208,11 @@ static int create_swapchain(void) {
     ci.presentMode = pick_present_mode();
     ci.clipped = VK_TRUE;
     ci.oldSwapchain = swapchain;
-    VKCHK(vkCreateSwapchainKHR(dev, &ci, NULL, &swapchain));
+    {   /* on failure the old swapchain stays usable, and in use */
+        VkSwapchainKHR made = VK_NULL_HANDLE;
+        VKCHK(vkCreateSwapchainKHR(dev, &ci, NULL, &made));
+        swapchain = made;
+    }
     if (ci.oldSwapchain) {
         static u32 rebuilds;
         for (u32 i = 0; i < swap_count; i++)
@@ -3517,7 +3521,10 @@ static void gpu_shown(void) {
    recurring is a GPU that stopped drawing. */
 static int swapchain_rebuild_failed(void) {
     int r = create_swapchain();
-    if (r < 0) gpu_check(VK_ERROR_INITIALIZATION_FAILED, "rebuilding the window's swapchain");
+    if (r < 0) {
+        swap_dirty = 1;   /* try again next frame */
+        gpu_check(VK_ERROR_INITIALIZATION_FAILED, "rebuilding the window's swapchain");
+    }
     return r != 0;
 }
 
