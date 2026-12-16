@@ -39,7 +39,7 @@ Repository: [PresidentRaptor/Ace-Combat-04-PC-Port](https://github.com/President
   hangar selector guides, downward-view effects and the objectives screen's scan
   overlay have received separate fixes. Original 4:3 presentation remains available.
 - **Windows controls and display:** keyboard/controller rebinding, analog settings,
-  vibration, fullscreen, an original application icon and an F4 settings menu.
+  vibration, fullscreen, an original 04 application icon and an F4 settings menu.
 - **Image quality:** up to 8x internal resolution, UI smoothing, FXAA and sharpening.
   These smooth the original assets; they do not add missing texture detail.
   [Optional replacement texture packs](#hd-textures) can supply higher-resolution art.
@@ -160,7 +160,9 @@ Ace Combat 04/
 
 For the optional launcher, copy `packaging/ac4/launcher/` to `launcher/` inside
 that game folder, then run its `build-launcher.bat`. It writes
-`Ace Combat 04.exe` into the parent game folder and uses `icon.ico` if present.
+`Ace Combat 04.exe` into the parent game folder. To use the project's original
+icon, copy `runtime/ac4.ico` from the source checkout to `launcher/icon.ico`
+before running the batch file.
 `ac4.exe` is the runtime; `Ace Combat 04.exe` is the small launcher. Keep these
 filenames when updating, because the scripts and launcher use them.
 

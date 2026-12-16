@@ -22,7 +22,7 @@ out.mkdir(parents=True, exist_ok=True)
 exe = out / 'InstallerTests.exe'
 build['compile_cs'](exe, [here / 'InstallerCore.cs', here / 'Setup.cs', here / 'InstallerTests.cs'],
                     '/target:exe', '/main:InstallerTests',
-                    '/win32icon:' + str(root / 'runtime/ac4.ico'),
+                    '/win32icon:' + str(build['APP_ICON']),
                     '/win32manifest:' + str(here / 'setup.manifest'))
 scratch = out / ('run-' + uuid.uuid4().hex[:12])
 subprocess.run([str(exe), str(args.iso.resolve()), str(root / 'generated/ps2_image.bin'),
