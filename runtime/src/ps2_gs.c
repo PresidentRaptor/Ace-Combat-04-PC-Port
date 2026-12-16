@@ -10,6 +10,9 @@ extern int ps2_gif_path;
 #include <time.h>
 #include <stdlib.h>
 #include <math.h>
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 u64  ps2_gs_priv_read(u32 addr);
 void ps2_gs_priv_write(u32 addr, u64 val);
@@ -516,6 +519,73 @@ static inline u64 vram_bit_g(const gs_geom *g, u32 base, u32 ppr, u32 x, u32 y) 
     return (u64)base * 8u + (u64)page * 65536u + (u64)block * 2048u
          + (u64)inblk;
 }
+
+#if defined(__SSE2__)
+/* One 16 x 4 column of a PSMT8 block, to and from four 16-texel rows: the
+   same permutation as gs_swz_bit(GS_SW8), a column at a time.  Rows 2 and 3 of
+   an even column (0 and 1 of an odd one) have the halves of each 8 texels
+   exchanged.  gs_t8_simd_ok checks both directions against the table. */
+#define GS_T8_SWAP(v) _mm_shuffle_epi32((v), _MM_SHUFFLE(2, 3, 0, 1))
+static inline void gs_t8_col_put(u8 *d, const u8 *s, size_t pitch, u32 odd) {
+    __m128i r0 = _mm_loadu_si128((const __m128i *)s);
+    __m128i r1 = _mm_loadu_si128((const __m128i *)(s + pitch));
+    __m128i r2 = _mm_loadu_si128((const __m128i *)(s + pitch * 2u));
+    __m128i r3 = _mm_loadu_si128((const __m128i *)(s + pitch * 3u));
+    __m128i a, b, c, e, p0, p1, q0, q1;
+    if (odd) { r0 = GS_T8_SWAP(r0); r1 = GS_T8_SWAP(r1); }
+    else     { r2 = GS_T8_SWAP(r2); r3 = GS_T8_SWAP(r3); }
+    a = _mm_unpacklo_epi8(r0, r2); b = _mm_unpackhi_epi8(r0, r2);
+    c = _mm_unpacklo_epi8(r1, r3); e = _mm_unpackhi_epi8(r1, r3);
+    p0 = _mm_unpacklo_epi16(a, b); p1 = _mm_unpackhi_epi16(a, b);
+    q0 = _mm_unpacklo_epi16(c, e); q1 = _mm_unpackhi_epi16(c, e);
+    _mm_storeu_si128((__m128i *)d,         _mm_unpacklo_epi64(p0, q0));
+    _mm_storeu_si128((__m128i *)(d + 16u), _mm_unpackhi_epi64(p0, q0));
+    _mm_storeu_si128((__m128i *)(d + 32u), _mm_unpacklo_epi64(p1, q1));
+    _mm_storeu_si128((__m128i *)(d + 48u), _mm_unpackhi_epi64(p1, q1));
+}
+/* p0, p1 hold A[x] B[x] A[x+8] B[x+8] for x = 0..3 and 4..7: split them back
+   into the rows A and B. */
+static inline void gs_t8_split(__m128i p0, __m128i p1, __m128i *ra, __m128i *rb) {
+    const __m128i m = _mm_set1_epi16(0x00FF);
+    __m128i a = _mm_packus_epi16(_mm_and_si128(p0, m), _mm_and_si128(p1, m));
+    __m128i b = _mm_packus_epi16(_mm_srli_epi16(p0, 8), _mm_srli_epi16(p1, 8));
+    *ra = _mm_packus_epi16(_mm_and_si128(a, m), _mm_srli_epi16(a, 8));
+    *rb = _mm_packus_epi16(_mm_and_si128(b, m), _mm_srli_epi16(b, 8));
+}
+static inline void gs_t8_col_get(u8 *d, size_t pitch, const u8 *s, u32 odd) {
+    __m128i w0 = _mm_loadu_si128((const __m128i *)s);
+    __m128i w1 = _mm_loadu_si128((const __m128i *)(s + 16u));
+    __m128i w2 = _mm_loadu_si128((const __m128i *)(s + 32u));
+    __m128i w3 = _mm_loadu_si128((const __m128i *)(s + 48u));
+    __m128i r0, r1, r2, r3;
+    gs_t8_split(_mm_unpacklo_epi64(w0, w1), _mm_unpacklo_epi64(w2, w3), &r0, &r2);
+    gs_t8_split(_mm_unpackhi_epi64(w0, w1), _mm_unpackhi_epi64(w2, w3), &r1, &r3);
+    if (odd) { r0 = GS_T8_SWAP(r0); r1 = GS_T8_SWAP(r1); }
+    else     { r2 = GS_T8_SWAP(r2); r3 = GS_T8_SWAP(r3); }
+    _mm_storeu_si128((__m128i *)d, r0);
+    _mm_storeu_si128((__m128i *)(d + pitch), r1);
+    _mm_storeu_si128((__m128i *)(d + pitch * 2u), r2);
+    _mm_storeu_si128((__m128i *)(d + pitch * 3u), r3);
+}
+/* False with PS2_GS_LINEAR_BLOCK, whose table is not the hardware's. */
+static int gs_t8_simd_ok(void) {
+    static int ok = -1;
+    if (PS2_UNLIKELY(ok < 0)) {
+        u8 in[256], blk[256], out[256];
+        u32 i, good = 1;
+        gs_geom g;
+        gs_psm_geom(PSM_T8, &g);
+        for (i = 0; i < 256u; i++) in[i] = (u8)i;
+        for (i = 0; i < 4u; i++) gs_t8_col_put(blk + i * 64u, in + i * 64u, 16, i & 1u);
+        for (i = 0; i < 4u; i++) gs_t8_col_get(out + i * 64u, 16, blk + i * 64u, i & 1u);
+        for (i = 0; i < 256u; i++)
+            if (blk[g.off[i] >> 3] != (u8)i || out[i] != (u8)i) good = 0;
+        ok = (int)good;
+        if (!ok) ps2_log("gs: PSMT8 blocks go through the swizzle table");
+    }
+    return ok;
+}
+#endif
 
 static u32 gs_page_span(const gs_geom *g, u32 bufw, u32 x1, u32 y1) {
     u32 ppr = bufw / g->pw;
@@ -1390,6 +1460,12 @@ static void trx_data_inner(u64 qw) {
     }
     if (!trx_left) trx24_n = 0;
 }
+/* the whole rectangle has arrived */
+static void trx_done(void) {
+    gs_dirty_rect(trx_dbp, trx_dbw, trx_dpsm, trx_sax,
+                  (u32)((gs_reg[GS_TRXPOS] >> 48) & 0x7FFull), trx_rrw,
+                  (u32)((gs_reg[GS_TRXREG] >> 32) & 0xFFFull));
+}
 static void trx_data_px(u64 qw) {
     if (trxc_cur >= 0 && trxc[trxc_cur].got < 4) {
         trxc[trxc_cur].first[trxc[trxc_cur].got++] = (u32)qw;
@@ -1477,11 +1553,46 @@ static void trx_data_px(u64 qw) {
         trx_log[sl].h = (u32)((rgp >> 32) & 0xFFFull);
         trx_log[sl].sum = trx_sum;
     }
-    if (wrote && !trx_left)
-        gs_dirty_rect(dbp, dbw, dpsm,
-                      (u32)((gs_reg[GS_TRXPOS] >> 32) & 0x7FFull),
-                      (u32)((gs_reg[GS_TRXPOS] >> 48) & 0x7FFull),
-                      rrw, (u32)((gs_reg[GS_TRXREG] >> 32) & 0xFFFull));
+    if (wrote && !trx_left) trx_done();
+}
+
+/* PSMT8 uploads whose rows are whole blocks wide, four rows (a block column)
+   at a time.  Takes what it can of `bytes` and returns how much; trx_data_px
+   does the rest. */
+static u32 trx_t8_columns(const u8 *src, u32 bytes) {
+#if defined(__SSE2__)
+    u32 w, done = 0;
+    if (!trx_left) return 0;
+    if (gs_reg[GS_BITBLTBUF] != trx_bb_seen
+        || gs_reg[GS_TRXREG] != trx_rg_seen
+        || gs_reg[GS_TRXPOS] != trx_pos_seen)
+        trx_geom_sync();
+    if (!vram_watch_ready) vram_watch_init();
+    w = trx_rrw;
+    if (trx_dpsm != PSM_T8 || !gs_vram || !w || (w & 15u) || (trx_sax & 15u)
+        || trx_x != trx_sax || (trx_y & 3u) || vram_watch != 0xFFFFFFFFu
+        || PS2_ENV("PS2_TRACE_MPEG") || !gs_t8_simd_ok())
+        return 0;
+    while (bytes - done >= w * 4u && trx_left >= w * 4u) {
+        u32 x;
+        for (x = 0; x < w; x += 16u) {
+            u32 base = (u32)(vram_bit_g(&trx_g, trx_dbp, trx_ppr, trx_sax + x,
+                                        trx_y & ~15u) >> 3);
+            if (base <= GS_VRAM_SIZE - 256u)
+                gs_t8_col_put(gs_vram + base + (trx_y & 12u) * 16u,
+                              src + done + x, w, (trx_y >> 2) & 1u);
+        }
+        done += w * 4u;
+        trx_left -= w * 4u;
+        trx_y += 4u;
+        gs_stat_trxpix += w * 4u;
+    }
+    if (done && !trx_left) trx_done();
+    return done;
+#else
+    (void)src; (void)bytes;
+    return 0;
+#endif
 }
 
 static u32 clut_entry_at(u32 cbp, u32 cpsm, u32 csm, u32 csa, u32 psm, u32 idx);
@@ -1973,7 +2084,49 @@ static u32 current_texture_inner(float *out_w, float *out_h) {
         const int redirect = gs_shadow_build(
             tbp, tbw, tbp,
             tbp + gs_page_span(&g, tbw, tw - 1u, th - 1u) * GS_PAGE_BYTES);
-        for (y = 0; y < th; y++) {
+        y = 0;
+#if defined(__SSE2__)
+        /* PSMT8 in whole blocks: put a row of blocks back in raster order,
+           then look the colours up a row at a time.  The hash must be the one
+           the general loop below makes: it names the texture. */
+        if (psm == PSM_T8 && !(tw & 15u) && !(th & 15u) && gs_t8_simd_ok()) {
+            static u8 strip[16u * 1024u];   /* tw is at most 1024 */
+            for (; y < th; y += 16u) {
+                u32 r;
+                for (x = 0; x < tw; x += 16u) {
+                    const u32 base = (u32)(vram_bit_g(&g, tbp, ppr, x, y) >> 3);
+                    const u32 pg = base / GS_PAGE_BYTES;
+                    const u8 *block;
+                    if (base > GS_VRAM_SIZE - 256u) {
+                        for (r = 0; r < 16u; r++) memset(strip + r * tw + x, 0, 16);
+                        continue;
+                    }
+                    block = gs_vram + base;
+                    if (redirect && gs_pagebase[pg] != gs_vram) {
+                        block = gs_pagebase[pg] + (base - pg * GS_PAGE_BYTES);
+                        gs_shadow_runs += 16u;
+                    }
+                    for (r = 0; r < 4u; r++)
+                        gs_t8_col_get(strip + r * 4u * tw + x, tw,
+                                      block + r * 64u, r & 1u);
+                }
+                for (r = 0; r < 16u; r++) {
+                    const u8 *in = strip + (size_t)r * tw;
+                    u32 *dst = (u32 *)(tex_scratch + (size_t)(y + r) * tw * 4u);
+                    for (x = 0; x < tw; x += 4u) {
+                        u32 w4;
+                        memcpy(&w4, in + x, 4);
+                        dst[x]      = pal[w4 & 0xFFu];
+                        dst[x + 1u] = pal[(w4 >> 8) & 0xFFu];
+                        dst[x + 2u] = pal[(w4 >> 16) & 0xFFu];
+                        dst[x + 3u] = pal[w4 >> 24];
+                        hash = (((hash << 13) | (hash >> 19)) ^ w4) * 0x9E3779B1u;
+                    }
+                }
+            }
+        }
+#endif
+        for (; y < th; y++) {
             u8 *row = tex_scratch + (size_t)y * tw * 4u;
             const u32 page_row = (y >> g.phsh) * ppr;
             const u8 *blk_row = g.tab + (size_t)((y & g.phmask) >> g.bhsh)
@@ -4282,6 +4435,12 @@ void ps2_gs_hwreg_stream(const void *data, u32 qwc) {
     PS2_PHASE_BEGIN(PS2_PH_TRX);
     for (u32 i = 0; i < qwc; i++) {
         u64 words[2];
+        i += trx_t8_columns(src + (size_t)i * 16u, (qwc - i) * 16u) / 16u;
+        if (i == qwc) {
+            memcpy(words, src + (size_t)(i - 1u) * 16u, sizeof(words));
+            gs_reg[GS_HWREG] = words[1];
+            break;
+        }
         memcpy(words, src + (size_t)i * 16u, sizeof(words));
         gs_reg[GS_HWREG] = words[1];
         trx_data_inner(words[0]);

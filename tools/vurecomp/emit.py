@@ -228,6 +228,17 @@ def emit_lower(pair, out):
     raise AssertionError("unhandled direct lower op %s" % n)
 
 
+def signature(words):
+    """64-bit FNV-1a over the pairs a program can reach, a word at a time.
+    Mirrors vu1_sig_hash() in ps2_vu.c.  The generated file carries this
+    instead of the microcode itself."""
+    h = 0xCBF29CE484222325
+    for pair in words:
+        for w in pair:
+            h = ((h ^ w) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
 class Unsupported(Exception):
     pass
 
@@ -269,13 +280,6 @@ def emit_program(crc, image, entries, code_lo, code_hi):
     out.append("static const unsigned short vu1_sig_pc_%s[] = {" % crc)
     for i in range(0, len(reach), 12):
         out.append("    " + " ".join("0x%04X," % p for p in reach[i:i + 12]))
-    out.append("};")
-    out.append("static const unsigned int vu1_sig_w_%s[] = {" % crc)
-    for i in range(0, len(reach), 6):
-        row = []
-        for p in reach[i:i + 6]:
-            row.append("0x%08X,0x%08X," % (code[p].lo_word, code[p].up_word))
-        out.append("    " + "".join(row))
     out.append("};")
     out.append("static int %s(ps2_vu *vu, u32 start, u32 limit," % fn)
     out.append("                     u32 *pc_io, u32 *guard_io, u32 *fslot_io) {")

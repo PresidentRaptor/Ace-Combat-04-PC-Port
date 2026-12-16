@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Mission 01 no longer drops into slow motion in the cockpit and chase views with the large
+  island on screen (#9). The game's VU1 microprograms are now compiled into the build instead
+  of interpreted, and 8-bit texture uploads and decodes work a block at a time. The picture is
+  unchanged.
+- `PS2_GAME_TIMINGS=<csv>` logs the work in each game frame and how many fields it took.
+
 ## 2.2.4 Beta
 
 [Release and installer](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/releases/tag/v2.2.4-beta)
