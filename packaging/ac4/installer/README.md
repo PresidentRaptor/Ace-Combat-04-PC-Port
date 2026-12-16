@@ -15,7 +15,10 @@ copy saves afterward. The installer does not register an Apps & Features entry.
 
 ## Build
 
-From the source root after the normal UCRT64 Release build:
+From the source root after the normal UCRT64 Release build. After changing the
+icon, rebuild the runtime first: the packager copies the prebuilt `ac4.exe` but
+compiles the launcher and installer with `runtime/ac4.ico` during packaging.
+The editable artwork is `runtime/ac4-icon.svg`.
 
 ```powershell
 python packaging/ac4/installer/build_release.py
@@ -24,7 +27,7 @@ python packaging/ac4/installer/build_release.py
 Requires .NET Framework's `Framework64/v4.0.30319/csc.exe`, the normal
 `build/gcc/ac4.exe` and compiled shaders, and UCRT64 DLLs/licenses from
 `C:/msys64/ucrt64` (override with `AC4_UCRT_DIR`). No third-party installer
-compiler is required. `build/release/2.2.3-beta/` receives the installer,
+compiler is required. `build/release/2.2.4-beta/` receives the installer,
 SHA256SUMS.txt, local payload ZIP and file manifest. Only the installer and
 checksum file are GitHub release assets. The source archive is provided by GitHub.
 
@@ -49,7 +52,11 @@ desktop or the current game installation. It also renders the setup form and
 boots the installed runtime for 180 fields using its own data and copied ISO.
 
 Boot the installed runtime using only its installed data, ISO, DLLs and shaders.
-Inspect the payload manifest and embedded ZIP before uploading. Commit the
+Inspect the payload manifest and embedded ZIP before uploading. Confirm the
+original 04 icon in the runtime, launcher, and installer using fresh output
+paths so Explorer does not show a cached icon. Earlier release assets and
+source archives keep the old icon; agree on how to handle those separately
+before changing any published releases. Commit the
 packaging sources, rebuild so `release.json` records that commit, tag that
 commit, and publish the installer with checksums as a prerelease until broader
 campaign testing is complete. Do not upload local captures or game data.
