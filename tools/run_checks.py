@@ -15,7 +15,7 @@ checks = [
     'test_patch.py', 'check_gs_sampling.py', 'check_upload_streams.py',
     'check_indexed_blocks.py', 'check_cloud_graphics.py', 'check_readback_protocol.py',
     'check_playtest_input.py', 'check_gfxq_model.py', 'check_texture_index.py',
-    'check_review_fixes.py',
+    'check_review_fixes.py', 'test_vurecomp.py',
 ]
 for name in checks:
     print('\nRunning ' + name, flush=True)

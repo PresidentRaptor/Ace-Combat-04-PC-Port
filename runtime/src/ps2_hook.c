@@ -629,9 +629,49 @@ static int vsm_before(ps2_ctx *ctx, void *user) {
     ctx->f[13].f *= scale;
     return 0;
 }
+/* PS2_GAME_TIMINGS=<csv>: one row per game frame, taken at the game's own
+   vsync wait (sceGsSyncV).  `work_ms` is the time from one wait's return to the
+   next one's entry, `fields` how many vertical blanks the frame took.  A frame
+   over one field makes the game skip a blank and run in slow motion while the
+   field clock and the presented FPS stay at 60, which no other log shows. */
+void ps2_vu1_speed_counters(u64 *, u64 *, u64 *);
+u64 ps2_kernel_vblank_count(void);
+static FILE *gt_file;
+static struct { double out, in; u64 field, runs, insns; } gt;
+static int gt_before(ps2_ctx *ctx, void *user) {
+    (void)ctx; (void)user;
+    gt.in = ps2_wall_seconds();
+    return 0;
+}
+static int gt_after(ps2_ctx *ctx, void *user) {
+    double now = ps2_wall_seconds();
+    u64 field = ps2_kernel_vblank_count(), runs, insns, guards;
+    (void)ctx; (void)user;
+    ps2_vu1_speed_counters(&runs, &insns, &guards);
+    if (gt_file && gt.out > 0.0)
+        fprintf(gt_file, "%llu,%llu,%.3f,%.3f,%llu,%llu\n",
+                (unsigned long long)field, (unsigned long long)(field - gt.field),
+                (gt.in - gt.out) * 1000.0, (now - gt.out) * 1000.0,
+                (unsigned long long)(runs - gt.runs),
+                (unsigned long long)(insns - gt.insns));
+    gt.out = now; gt.field = field; gt.runs = runs; gt.insns = insns;
+    return 0;
+}
+static void gt_attach(void) {
+    const char *path = getenv("PS2_GAME_TIMINGS");
+    if (!path || !*path) return;
+    gt_file = fopen(path, "w");
+    if (!gt_file) { ps2_log("game timings: cannot write %s", path); return; }
+    fprintf(gt_file, "field,fields,work_ms,frame_ms,vu1_runs,vu1_insns\n");
+    if (ps2_hook_before(0x00261C20u, gt_before, NULL, 0, "game-timings") <= 0
+        || ps2_hook_after(0x00261C20u, gt_after, NULL, 0, "game-timings") <= 0)
+        ps2_log("game timings: cannot attach to sceGsSyncV");
+}
+
 void ps2_hook_ac4_widescreen_attach(void);
 void ps2_hook_ac4_widescreen_attach(void) {
     const char *e = getenv("PS2_VSM_SKIP");
+    gt_attach();
     vsm_trace = getenv("PS2_TRACE_VSM") != NULL;
     while (e && *e && vsm_nskip < 8u) {
         char *end;
