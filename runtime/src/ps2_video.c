@@ -147,6 +147,8 @@ static u32 stall_drops;
 static SDL_ThreadID render_tid;
 static int in_modal_redraw;
 static volatile int window_minimised;
+/* set on minimise: time spent minimised does not count towards a stuck GPU */
+static volatile int gpu_fail_reset;
 #define VK_WAIT_NS (100ull * 1000ull * 1000ull)
 static int want_fullscreen;
 static u32 present_x, present_y, present_w = 640, present_h = 448;
@@ -3478,6 +3480,10 @@ static VkResult gpu_check(VkResult r, const char *where) {
            is worth a line */
         static int said;
         u64 now = vk_mono_ns();
+        if (gpu_fail_reset || window_minimised) {
+            gpu_fail_reset = 0;
+            gpu_fail_since = 0;
+        }
         if (!gpu_fail_since) {
             gpu_fail_since = now;
             said = 0;
@@ -3504,6 +3510,15 @@ static void gpu_shown(void) {
         gpu_first_shown = vk_mono_ns();
         ps2_log("vk: first frame shown (%.1f s after start)", ps2_wall_seconds());
     }
+}
+
+/* Rebuilds the swapchain; nonzero when the frame cannot be shown.  A
+   minimised window (zero size) is not a failure; an error that keeps
+   recurring is a GPU that stopped drawing. */
+static int swapchain_rebuild_failed(void) {
+    int r = create_swapchain();
+    if (r < 0) gpu_check(VK_ERROR_INITIALIZATION_FAILED, "rebuilding the window's swapchain");
+    return r != 0;
 }
 
 static void draw_and_present(void) {
@@ -3533,7 +3548,7 @@ static void draw_and_present(void) {
         if (swap_dirty) {
             swap_dirty = 0;
             vkDeviceWaitIdle(dev);
-            if (create_swapchain() != 0) goto finished;
+            if (swapchain_rebuild_failed()) goto finished;
         }
         r = vkAcquireNextImageKHR(dev, swapchain, VK_WAIT_NS, fr->acquired,
                                   VK_NULL_HANDLE, &image_index);
@@ -3543,7 +3558,7 @@ static void draw_and_present(void) {
             if (swapchain_needs_rebuild()) swap_dirty = 1;
         } else if (r == VK_ERROR_OUT_OF_DATE_KHR) {
             vkDeviceWaitIdle(dev);
-            if (create_swapchain() != 0) goto finished;
+            if (swapchain_rebuild_failed()) goto finished;
             r = vkAcquireNextImageKHR(dev, swapchain, VK_WAIT_NS, fr->acquired,
                                       VK_NULL_HANDLE, &image_index);
         }
@@ -4042,6 +4057,7 @@ static void pump_events(void) {
             break;
         case SDL_EVENT_WINDOW_MINIMIZED:
             window_minimised = 1;
+            gpu_fail_reset = 1;
             break;
         case SDL_EVENT_WINDOW_RESTORED:
         case SDL_EVENT_WINDOW_MAXIMIZED:
