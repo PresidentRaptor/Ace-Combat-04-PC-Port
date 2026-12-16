@@ -147,6 +147,8 @@ static u32 stall_drops;
 static SDL_ThreadID render_tid;
 static int in_modal_redraw;
 static volatile int window_minimised;
+/* set on minimise: time spent minimised does not count towards a stuck GPU */
+static volatile int gpu_fail_reset;
 #define VK_WAIT_NS (100ull * 1000ull * 1000ull)
 static int want_fullscreen;
 static u32 present_x, present_y, present_w = 640, present_h = 448;
@@ -165,6 +167,7 @@ static u32 debug_solid;
 static u64 trace_frame;
 
 static u64 stat_frames, stat_draws, stat_verts, stat_texuploads;
+static char gpu_name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];   /* the GPU in use */
 float ps2_vk_display_aspect = 4.0f / 3.0f;
 
 float ps2_vk_game_aspect(void) {
@@ -1205,7 +1208,11 @@ static int create_swapchain(void) {
     ci.presentMode = pick_present_mode();
     ci.clipped = VK_TRUE;
     ci.oldSwapchain = swapchain;
-    VKCHK(vkCreateSwapchainKHR(dev, &ci, NULL, &swapchain));
+    {   /* on failure the old swapchain stays usable, and in use */
+        VkSwapchainKHR made = VK_NULL_HANDLE;
+        VKCHK(vkCreateSwapchainKHR(dev, &ci, NULL, &made));
+        swapchain = made;
+    }
     if (ci.oldSwapchain) {
         static u32 rebuilds;
         for (u32 i = 0; i < swap_count; i++)
@@ -1556,6 +1563,20 @@ static int create_targets(u32 w, u32 h, u32 scale) {
     return 0;
 }
 
+/* The driver version the way its vendor prints it, for bug reports. */
+static const char *driver_version_text(const VkPhysicalDeviceProperties *pr) {
+    static char buf[48];
+    u32 v = pr->driverVersion;
+    if (pr->vendorID == 0x10DE)        /* NVIDIA: 10.8.8.6 */
+        snprintf(buf, sizeof buf, "%u.%u", v >> 22, (v >> 14) & 0xFFu);
+    else if (pr->vendorID == 0x8086)   /* Intel on Windows: 18.14 */
+        snprintf(buf, sizeof buf, "%u.%u", v >> 14, v & 0x3FFFu);
+    else
+        snprintf(buf, sizeof buf, "%u.%u.%u", VK_VERSION_MAJOR(v),
+                 VK_VERSION_MINOR(v), VK_VERSION_PATCH(v));
+    return buf;
+}
+
 /* NULL when the device can run the renderer, else the reason it cannot. */
 static const char *device_unusable(VkPhysicalDevice d, const VkPhysicalDeviceProperties *pr) {
     VkPhysicalDeviceVulkan13Features f13;
@@ -1677,9 +1698,12 @@ static int vk_init(void) {
         max_image_dim = pr.limits.maxImageDimension2D;
         max_line_width = pr.limits.lineWidthRange[1];
         max_point_size = pr.limits.pointSizeRange[1];
-        ps2_log("vk: %s (API %u.%u.%u)", pr.deviceName,
+        snprintf(gpu_name, sizeof gpu_name, "%s", pr.deviceName);
+        ps2_log("vk: %s (API %u.%u.%u, vendor %04X device %04X, driver %s)",
+                pr.deviceName,
                 VK_VERSION_MAJOR(pr.apiVersion), VK_VERSION_MINOR(pr.apiVersion),
-                VK_VERSION_PATCH(pr.apiVersion));
+                VK_VERSION_PATCH(pr.apiVersion), pr.vendorID, pr.deviceID,
+                driver_version_text(&pr));
     }
     vkGetPhysicalDeviceMemoryProperties(phys, &memprops);
 
@@ -3420,6 +3444,90 @@ static void gpu_speed_collect(vk_frame *fr) {
 
 static int field_skip_present;
 
+/* A GPU that stops responding used to leave a black window: every frame
+   skipped its present while the game, sound and all, ran on.  Say what
+   happened, in the log and to the player, and exit so the launcher asks for
+   last-play.log.  Device and surface loss end it at once; fences or acquires
+   that keep failing (a hung GPU the driver has not yet reset) after
+   GPU_STUCK_NS of nothing on screen. */
+#define GPU_STUCK_NS (15ull * 1000ull * 1000ull * 1000ull)
+static u64 gpu_fail_since, gpu_first_shown;
+
+static void gpu_failed(const char *where, VkResult r) {
+    char msg[768];
+    ps2_log("vk: error: the GPU stopped drawing (%s returned %d) on %s; "
+            "%llu frames were shown before it.  Exiting.",
+            where, (int)r, gpu_name[0] ? gpu_name : "?",
+            (unsigned long long)stat_frames);
+    snprintf(msg, sizeof msg,
+             "Ace Combat 04: the graphics stopped working (%s, Vulkan error %d) "
+             "on %s.\n\n"
+             "Update the graphics driver and try again. On a PC with two GPUs, "
+             "make sure the game runs on the faster one. If it still fails, "
+             "lower Internal resolution in the settings menu (F4), and attach "
+             "last-play.log to your report.",
+             where, (int)r, gpu_name[0] ? gpu_name : "this GPU");
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, PS2_GAME_TITLE, msg, NULL);
+    fflush(stdout);
+    fflush(stderr);
+    exit(3);
+}
+
+/* r: what a step of the frame returned.  Returns r so calls can be wrapped. */
+static VkResult gpu_check(VkResult r, const char *where) {
+    if (r == VK_ERROR_DEVICE_LOST || r == VK_ERROR_SURFACE_LOST_KHR)
+        gpu_failed(where, r);
+    if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR
+        || r == VK_ERROR_OUT_OF_DATE_KHR)
+        return r;
+    {   /* a slow frame can miss one 100 ms wait; only a second of them
+           is worth a line */
+        static int said;
+        u64 now = vk_mono_ns();
+        if (gpu_fail_reset || window_minimised) {
+            gpu_fail_reset = 0;
+            gpu_fail_since = 0;
+        }
+        if (!gpu_fail_since) {
+            gpu_fail_since = now;
+            said = 0;
+        } else if (!said && now - gpu_fail_since >= 1000000000ull) {
+            said = 1;
+            ps2_log("vk: %s keeps returning %d; nothing is reaching the screen",
+                    where, (int)r);
+        }
+        if (now - gpu_fail_since >= GPU_STUCK_NS && !window_minimised)
+            gpu_failed(where, r);
+    }
+    return r;
+}
+
+static void gpu_shown(void) {
+    if (gpu_fail_since) {
+        u64 ns = vk_mono_ns() - gpu_fail_since;
+        if (ns >= 1000000000ull)
+            ps2_log("vk: frames reach the screen again after %.1f s",
+                    (double)ns / 1e9);
+        gpu_fail_since = 0;
+    }
+    if (!gpu_first_shown) {
+        gpu_first_shown = vk_mono_ns();
+        ps2_log("vk: first frame shown (%.1f s after start)", ps2_wall_seconds());
+    }
+}
+
+/* Rebuilds the swapchain; nonzero when the frame cannot be shown.  A
+   minimised window (zero size) is not a failure; an error that keeps
+   recurring is a GPU that stopped drawing. */
+static int swapchain_rebuild_failed(void) {
+    int r = create_swapchain();
+    if (r < 0) {
+        swap_dirty = 1;   /* try again next frame */
+        gpu_check(VK_ERROR_INITIALIZATION_FAILED, "rebuilding the window's swapchain");
+    }
+    return r != 0;
+}
+
 static void draw_and_present(void) {
     vk_frame *fr = &frames[frame_index];
     u32 image_index = 0;
@@ -3437,7 +3545,8 @@ static void draw_and_present(void) {
     u64 pipe_ns_before = speed_pipe_ns, pipes_before = speed_pipe_n;
     if (timing) speed_last_begin = begin;
 
-    r = vkWaitForFences(dev, 1, &fr->fence, VK_TRUE, VK_WAIT_NS);
+    r = gpu_check(vkWaitForFences(dev, 1, &fr->fence, VK_TRUE, VK_WAIT_NS),
+                  "waiting for the GPU");
     if (timing) { u64 now=vk_mono_ns(); times[VS_FENCE]=now-mark; mark=now; }
     if (r != VK_SUCCESS) goto finished;
     gpu_speed_collect(fr);
@@ -3446,7 +3555,7 @@ static void draw_and_present(void) {
         if (swap_dirty) {
             swap_dirty = 0;
             vkDeviceWaitIdle(dev);
-            if (create_swapchain() != 0) goto finished;
+            if (swapchain_rebuild_failed()) goto finished;
         }
         r = vkAcquireNextImageKHR(dev, swapchain, VK_WAIT_NS, fr->acquired,
                                   VK_NULL_HANDLE, &image_index);
@@ -3456,12 +3565,15 @@ static void draw_and_present(void) {
             if (swapchain_needs_rebuild()) swap_dirty = 1;
         } else if (r == VK_ERROR_OUT_OF_DATE_KHR) {
             vkDeviceWaitIdle(dev);
-            if (create_swapchain() != 0) goto finished;
+            if (swapchain_rebuild_failed()) goto finished;
             r = vkAcquireNextImageKHR(dev, swapchain, VK_WAIT_NS, fr->acquired,
                                       VK_NULL_HANDLE, &image_index);
         }
         if (timing) { u64 now=vk_mono_ns(); times[VS_ACQUIRE]=now-mark; mark=now; }
-        if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) goto finished;
+        if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
+            gpu_check(r, "getting a window image");
+            goto finished;
+        }
     }
     vkResetFences(dev, 1, &fr->fence);
 
@@ -3492,13 +3604,15 @@ static void draw_and_present(void) {
     si.pCommandBuffers = &fr->cmd;
     si.signalSemaphoreCount = show ? 1u : 0u;
     si.pSignalSemaphores = &swap_rendered[image_index & 7u];
-    VkResult submit_result = vkQueueSubmit(queue, 1, &si, fr->fence);
+    VkResult submit_result = gpu_check(vkQueueSubmit(queue, 1, &si, fr->fence),
+                                       "submitting a frame");
     fr->timing_pending = fr->timing_queries && submit_result == VK_SUCCESS;
     fr->timing_id = timing_id;
     if (timing) { u64 now=vk_mono_ns(); times[VS_SUBMIT]=now-mark; mark=now; }
 
     frame_index = (frame_index + 1) % FRAMES_IN_FLIGHT;
     submitted = submit_result == VK_SUCCESS;
+    if (submitted && !show) gpu_fail_since = 0;   /* drawing, not showing */
     if (!show) goto finished;
     memset(&pi, 0, sizeof(pi));
     pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -3507,8 +3621,9 @@ static void draw_and_present(void) {
     pi.swapchainCount = 1;
     pi.pSwapchains = &swapchain;
     pi.pImageIndices = &image_index;
-    r = vkQueuePresentKHR(queue, &pi);
+    r = gpu_check(vkQueuePresentKHR(queue, &pi), "showing a frame");
     if (timing) { u64 now=vk_mono_ns(); times[VS_PRESENT]=now-mark; }
+    if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) gpu_shown();
     if (r == VK_ERROR_OUT_OF_DATE_KHR
         || (r == VK_SUBOPTIMAL_KHR && swapchain_needs_rebuild()))
         swap_dirty = 1;
@@ -3949,6 +4064,7 @@ static void pump_events(void) {
             break;
         case SDL_EVENT_WINDOW_MINIMIZED:
             window_minimised = 1;
+            gpu_fail_reset = 1;
             break;
         case SDL_EVENT_WINDOW_RESTORED:
         case SDL_EVENT_WINDOW_MAXIMIZED:

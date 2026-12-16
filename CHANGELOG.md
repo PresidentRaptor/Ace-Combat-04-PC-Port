@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A GPU that stops drawing (device lost, or a hang where no frame reaches the window for 15
+  seconds) no longer leaves a black window with the game running behind it: the log names
+  the failing step and the GPU, an error message is shown and the game exits (#10).
+- The log records the GPU's vendor, device id and driver version, and when the first frame
+  reached the screen, so black-screen reports can be told apart (#10).
 - Mission 01 no longer drops into slow motion in the cockpit and chase views with the large
   island on screen (#9). The game's VU1 microprograms are now compiled into the build instead
   of interpreted, and 8-bit texture uploads and decodes work a block at a time. The picture is
