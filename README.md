@@ -39,7 +39,7 @@ Repository: [PresidentRaptor/Ace-Combat-04-PC-Port](https://github.com/President
   hangar selector guides, downward-view effects and the objectives screen's scan
   overlay have received separate fixes. Original 4:3 presentation remains available.
 - **Windows controls and display:** keyboard/controller rebinding, analog settings,
-  vibration, fullscreen, an ISAF application icon and an F4 settings menu.
+  vibration, fullscreen, an original application icon and an F4 settings menu.
 - **Image quality:** up to 8x internal resolution, UI smoothing, FXAA and sharpening.
   These smooth the original assets; they do not add missing texture detail.
   [Optional replacement texture packs](#hd-textures) can supply higher-resolution art.

@@ -45,7 +45,7 @@ it does not provide a publisher signature.
   downward chase-view framebuffer effects.
 - Startup audio staging-buffer fix, confirmed in normal play.
 - High/3x rendering, UI smoothing and FXAA enabled; original game textures.
-- ISAF application icon, bundled shaders/DLLs, and project/third-party licenses.
+- Original application icon, bundled shaders/DLLs, and project/third-party licenses.
 - AC4 mod API naming with legacy compatibility aliases.
 
 ## Validation and coverage
