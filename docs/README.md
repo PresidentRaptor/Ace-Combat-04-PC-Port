@@ -11,5 +11,6 @@
 
 - [Compatibility](compatibility.md): supported game version and evidence for each area.
 - [Maintaining the project](maintaining.md): review, branch and release practices.
+- [Antivirus and VirusTotal warnings](antivirus.md): why the installer is flagged and how to verify it.
 
 Start with the [project README](../README.md) for installation and building.

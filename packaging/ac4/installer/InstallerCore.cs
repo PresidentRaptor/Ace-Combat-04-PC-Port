@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.IO.Compression;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -135,23 +134,59 @@ internal static class InstallerCore
         }
     }
 
+    // Shortcuts use the shell's typed IShellLinkW interface. Late-bound
+    // "WScript.Shell" scripting from an unsigned exe is a common malware
+    // pattern that antivirus heuristics flag (#7, #11).
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    class ShellLink { }
+
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
+    interface IShellLinkW
+    {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int max, IntPtr findData, uint flags);
+        void GetIDList(out IntPtr idList);
+        void SetIDList(IntPtr idList);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder name, int max);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string name);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder dir, int max);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder args, int max);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+        void GetHotkey(out short hotkey);
+        void SetHotkey(short hotkey);
+        void GetShowCmd(out int showCmd);
+        void SetShowCmd(int showCmd);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int max, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, int reserved);
+        void Resolve(IntPtr hwnd, int flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
+    }
+
     internal static void CreateShortcut(string path, string destination)
     {
-        object shell = null, shortcut = null;
-        try {
-            shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
-            shortcut = shell.GetType().InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { path });
-            Type t = shortcut.GetType();
-            t.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { Path.Combine(destination, "Ace Combat 04.exe") });
-            t.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { destination });
-            t.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, new object[] { Path.Combine(destination, "Ace Combat 04.exe") + ",0" });
-            t.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut, new object[] { "Ace Combat 04: Shattered Skies - PC Port" });
-            t.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
-        }
-        finally {
-            if (shortcut != null) Marshal.FinalReleaseComObject(shortcut);
-            if (shell != null) Marshal.FinalReleaseComObject(shell);
-        }
+        // Install runs on a thread-pool (MTA) thread; the shell link object is
+        // created on its own STA thread so no cross-apartment marshaling is needed.
+        Exception failure = null;
+        Thread worker = new Thread(() => {
+            object link = null;
+            try {
+                link = new ShellLink();
+                IShellLinkW shell = (IShellLinkW)link;
+                string target = Path.Combine(destination, "Ace Combat 04.exe");
+                shell.SetPath(target);
+                shell.SetWorkingDirectory(destination);
+                shell.SetIconLocation(target, 0);
+                shell.SetDescription("Ace Combat 04: Shattered Skies - PC Port");
+                ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Save(path, true);
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { if (link != null) Marshal.FinalReleaseComObject(link); }
+        });
+        worker.SetApartmentState(ApartmentState.STA);
+        worker.Start();
+        worker.Join();
+        if (failure != null) throw failure;
     }
 
     internal static void Install(string isoPath, string destination, string shortcutPath,

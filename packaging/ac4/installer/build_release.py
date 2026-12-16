@@ -79,7 +79,10 @@ def main():
         {'path': p.relative_to(STAGE).as_posix(), 'size': p.stat().st_size,
          'sha256': hashlib.sha256(p.read_bytes()).hexdigest()} for p in files], indent=2) + '\n', encoding='utf-8')
     payload = OUT / 'payload.zip'
-    with zipfile.ZipFile(payload, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+    # Stored, not deflated: a large high-entropy blob inside a small unsigned
+    # exe is a classic "packed dropper" signal for antivirus heuristics, and
+    # stored entries leave the embedded runtime PEs visible to scanners (#7, #11).
+    with zipfile.ZipFile(payload, 'w', compression=zipfile.ZIP_STORED) as archive:
         for file in files:
             archive.write(file, file.relative_to(STAGE).as_posix())
     setup = OUT / ('Ace-Combat-04-PC-Port-' + VERSION + '-Setup.exe')

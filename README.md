@@ -68,6 +68,10 @@ The installer uses a folder under your account by default. Install updates into
 a new folder and copy your saves; existing game folders are not overwritten.
 For packaging details, see the [installer guide](packaging/ac4/installer/README.md).
 
+The installer is not code-signed, and some antivirus engines flag it with generic
+heuristic detections. See [antivirus and VirusTotal warnings](docs/antivirus.md)
+for why, how to verify your download, and building from source instead.
+
 The following steps are for building from source. If you already have a locally
 assembled game folder, launch `Ace Combat 04.exe` there.
 

@@ -33,7 +33,8 @@ to pass a checklist.
 ## Releases
 
 1. Finish review and Windows/game tests. Record the exact coverage and limitations.
-2. Update the version consistently in installer UI, manifest, build script, player
+2. Update the version consistently in installer UI and assembly attributes, launcher
+   attributes, manifest, build script, `AC4_VERSION_*` in CMakeLists.txt, player
    instructions and release notes. Commit before making the final package.
 3. Follow the [installer guide](../packaging/ac4/installer/README.md). Test importing
    the supported ISO and rejection/cancellation paths in a fresh scratch directory.
@@ -42,7 +43,10 @@ to pass a checklist.
 5. Verify the embedded payload and installer checksum. Tag the tested commit.
 6. Upload to a draft release; check asset sizes/digests and notes before publishing.
    Keep the beta/prerelease flag until broader campaign evidence justifies changing it.
-7. Publish new versions for changed binaries. Never silently overwrite an existing
+7. Scan the installer on VirusTotal before publishing. Submit false positives to the
+   flagging vendors and follow [antivirus and VirusTotal warnings](antivirus.md).
+   Never use executable packers.
+8. Publish new versions for changed binaries. Never silently overwrite an existing
    version's installer; label a withdrawn build and explain the replacement.
 
 Keep the release notes, README and compatibility checklist honest about unsigned

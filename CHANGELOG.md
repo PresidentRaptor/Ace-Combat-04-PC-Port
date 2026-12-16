@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fewer antivirus false positives on the installer (#7, #11): its embedded runtime
+  is stored uncompressed so scanners can inspect it, the desktop shortcut uses the
+  shell's IShellLinkW interface instead of `WScript.Shell` scripting, and `ac4.exe`,
+  the launcher and setup carry full version information. The installer is larger.
+- Private vulnerability reports go through the Security tab's Report a vulnerability
+  form. See [antivirus and VirusTotal warnings](docs/antivirus.md).
+
 ## 2.2.3 Beta
 
 [Release and installer](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/releases/tag/v2.2.3-beta)
