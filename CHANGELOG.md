@@ -7,6 +7,19 @@
   the failing step and the GPU, an error message is shown and the game exits (#10).
 - The log records the GPU's vendor, device id and driver version, and when the first frame
   reached the screen, so black-screen reports can be told apart (#10).
+- Mission 01 no longer drops into slow motion in the cockpit and chase views with the large
+  island on screen (#9). The game's VU1 microprograms are now compiled into the build instead
+  of interpreted, and 8-bit texture uploads and decodes work a block at a time. The picture is
+  unchanged.
+- `PS2_GAME_TIMINGS=<csv>` logs the work in each game frame and how many fields it took.
+
+## 2.2.4 Beta
+
+[Release and installer](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/releases/tag/v2.2.4-beta)
+
+- The app, launcher and installer use an original blue "04" icon instead of a redrawn ISAF
+  emblem, so the project ships no artwork from the game (#12). Editable source:
+  `runtime/ac4-icon.svg`.
 
 ## 2.2.3 Beta
 

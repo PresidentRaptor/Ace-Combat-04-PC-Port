@@ -269,6 +269,23 @@ and `PS2_TRACE_GSREGS=<n>` with `PS2_GS_STATE_MEMO=0` (every distinct GS draw st
 n-th field). `gsreplay` now writes the `PS2_VU_CENSUS` program dump on exit, so
 `tools/vurecomp` can be fed from a capture (`--capture-at FIELD --capture-level dma`).
 
+## VU1 microprograms
+
+The build runs `tools/vurecomp --image generated/ps2_image.bin`, which finds the MPG packets in
+the game's memory image and writes each microprogram as C to `<build>/vu1/ps2_vu1_progs.inc`.
+`ps2_vu.c` includes it and runs a program when the resident micro memory matches its signature (a
+hash; the file holds no raw microcode); anything else is interpreted. The exit log says how many
+runs were compiled and how many interpreted. `PS2_VU_RECOMP=0` interprets everything,
+`PS2_VU_VERIFY=1` runs both and logs any difference, `-DPS2_VU1_RECOMP=OFF` leaves it out.
+
+Issue #9 is why it matters. The graphics machine runs on the EE thread, so a frame's game code,
+VU1, GS and texture work must fit in one 16.7 ms field. When it does not, the game waits for the
+next blank and runs in slow motion, while the field clock, the presented FPS and the audio stay
+normal. Over Mission 01's island, the HUD-only view took about 10 ms of that on a Ryzen 9 9950X3D,
+the cockpit 14 and the chase view 15: they draw the aircraft or cockpit model as well (about twice
+the VU1 instructions). They now take about 9 and 10. `PS2_GAME_TIMINGS=<csv>` measures this
+(`work_ms` per game frame; `fields` above 1 is a frame that missed a blank).
+
 ## Status
 
 Verified start to finish: boot, memory card detection, opening FMV, title, menus, story movie

@@ -84,6 +84,15 @@ producer work. GPU execution excludes queue backlog before its first timestamp.
 physical display. Compilation is already part of record time, so do not add it
 again. CSV writes/profiling themselves have overhead.
 
+## Game-frame timing
+
+`PS2_GAME_TIMINGS=<csv>` (`ac4.exe` only) writes a row per game frame, taken at the game's own
+vsync wait: the field, how many fields the frame took, the milliseconds of work before the
+wait, the whole frame, and its VU1 runs and instructions. This is the number that shows slow
+motion; the renderer rows above and the FPS counters stay at 60 through it.
+`PS2_PROFILE_HOST_FROM=<field>` starts the `PS2_PROFILE_HOST` sampler at that field, so a
+profile covers one scene.
+
 ## Reproducible replay measurements
 
 ```powershell
