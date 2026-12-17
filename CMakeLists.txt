@@ -174,6 +174,10 @@ if(WIN32)
   # Regenerate the resource script on an icon-only change, even if the path is unchanged.
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AC4_APP_ICON}")
   file(SHA256 "${AC4_APP_ICON}" AC4_APP_ICON_SHA256)
+  # Version resource for ac4.exe. Keep in step with the installer version
+  # (docs/maintaining.md); antivirus heuristics distrust PEs without one.
+  set(AC4_VERSION_NUMBERS "2,2,4,0")
+  set(AC4_VERSION_TEXT "2.2.4-beta")
   configure_file(runtime/ac4.rc.in "${CMAKE_CURRENT_BINARY_DIR}/ac4.rc" @ONLY)
   target_sources(${PS2_EXE} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/ac4.rc")
 endif()

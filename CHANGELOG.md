@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fewer antivirus false positives on the installer (#7, #11): its embedded runtime
+  is stored uncompressed so scanners can inspect it, the desktop shortcut uses the
+  shell's IShellLinkW interface instead of `WScript.Shell` scripting, and `ac4.exe`,
+  the launcher and setup carry full version information. The installer is larger.
+- Private vulnerability reports go through the Security tab's Report a vulnerability
+  form. See [antivirus and VirusTotal warnings](docs/antivirus.md).
 - A GPU that stops drawing (device lost, or a hang where no frame reaches the window for 15
   seconds) no longer leaves a black window with the game running behind it: the log names
   the failing step and the GPU, an error message is shown and the game exits (#10).

@@ -9,7 +9,13 @@ using System.Threading;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Ace Combat 04 Launcher")]
-[assembly: System.Reflection.AssemblyProduct("Ace Combat 04 Launcher")]
+[assembly: System.Reflection.AssemblyProduct("Ace Combat 04 PC Port")]
+[assembly: System.Reflection.AssemblyDescription("Starts the Ace Combat 04 PC Port runtime")]
+[assembly: System.Reflection.AssemblyCompany("Ace Combat 04 PC Port contributors")]
+[assembly: System.Reflection.AssemblyCopyright("Apache-2.0. https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port")]
+[assembly: System.Reflection.AssemblyVersion("2.2.4.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.2.4.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("2.2.4-beta")]
 
 static class Launcher
 {

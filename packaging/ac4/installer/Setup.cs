@@ -9,6 +9,10 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Ace Combat 04 PC Port Setup")]
 [assembly: AssemblyProduct("Ace Combat 04 PC Port")]
+[assembly: AssemblyDescription("Installs the Ace Combat 04 PC Port from your own USA game disc")]
+[assembly: AssemblyCompany("Ace Combat 04 PC Port contributors")]
+[assembly: AssemblyCopyright("Apache-2.0. https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port")]
+[assembly: AssemblyInformationalVersion("2.2.4-beta")]
 [assembly: AssemblyVersion("2.2.4.0")]
 [assembly: AssemblyFileVersion("2.2.4.0")]
 
