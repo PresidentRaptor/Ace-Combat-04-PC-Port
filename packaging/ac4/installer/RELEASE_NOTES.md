@@ -1,8 +1,9 @@
 # Ace Combat 04 PC Port 2.2.5 Beta
 
-This public beta fixes the slow motion over Mission 01's large island, reports
-graphics failures more clearly and changes how the installer is built to reduce
-antivirus false alarms. Download **Ace-Combat-04-PC-Port-2.2.5-beta-Setup.exe** and select
+This public beta fixes a black screen at launch on some PCs, such as laptops
+with two graphics cards, and the slow motion over Mission 01's large island. It
+also reports graphics failures more clearly and changes how the installer is
+built to reduce antivirus false alarms. Download **Ace-Combat-04-PC-Port-2.2.5-beta-Setup.exe** and select
 your unmodified USA ISO (SLUS-20152). Setup verifies the executable inside the
 disc, creates the game folder, imports the ISO and local memory image, and offers
 a desktop shortcut. No ISO or extracted game assets are included in the download.
@@ -22,6 +23,12 @@ it does not provide a publisher signature.
 
 ## Changes since 2.2.4 Beta
 
+- Fixed a black screen at launch on some PCs, often laptops with two graphics
+  cards ([#10](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/issues/10)).
+  When the display could not show frames quite as fast as the game produced them,
+  the game froze before its first picture. It now keeps running.
+  If you still get a black screen, please attach `last-play.log` from the game
+  folder to that issue.
 - Mission 01 no longer drops into slow motion in the cockpit and chase views when
   the large island is on screen
   ([#9](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/issues/9)).
@@ -29,10 +36,6 @@ it does not provide a publisher signature.
 - If the graphics card stops drawing, the game now shows an error message and closes
   instead of leaving a black window. The log also records more detail about the
   graphics card and when the first frame was shown.
-- **Known issue:** the black screen at launch some players see
-  ([#10](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/issues/10)) is
-  still being investigated and may still happen in this version. If you get it,
-  please attach `last-play.log` from the game folder to that issue.
 - The installer is built differently to reduce antivirus false positives
   ([#7](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/issues/7),
   [#11](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/issues/11)). Some
