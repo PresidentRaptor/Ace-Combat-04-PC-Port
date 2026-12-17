@@ -1,8 +1,8 @@
-# Ace Combat 04 PC Port 2.2.4 Beta
+# Ace Combat 04 PC Port 2.2.5 Beta
 
-This public beta replaces the old application icon, a redrawn ISAF emblem,
-with an original blue "04" icon so the release contains no artwork from the
-game. Gameplay is unchanged from 2.2.3. Download **Ace-Combat-04-PC-Port-2.2.4-beta-Setup.exe** and select
+This public beta fixes the slow motion over Mission 01's large island, reports
+graphics failures more clearly and changes how the installer is built to reduce
+antivirus false alarms. Download **Ace-Combat-04-PC-Port-2.2.5-beta-Setup.exe** and select
 your unmodified USA ISO (SLUS-20152). Setup verifies the executable inside the
 disc, creates the game folder, imports the ISO and local memory image, and offers
 a desktop shortcut. No ISO or extracted game assets are included in the download.
@@ -20,22 +20,25 @@ a desktop shortcut. No ISO or extracted game assets are included in the download
 The installer is unsigned. SHA256SUMS.txt identifies the exact uploaded build;
 it does not provide a publisher signature.
 
-## Changes since 2.2.2 Beta
+## Changes since 2.2.4 Beta
 
-- On PCs with two GPUs (such as laptops), the game now checks each GPU and uses
-  one that can actually run it and draw to the window, instead of giving up when
-  the preferred one cannot
-  ([#6](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/issues/6)).
-  The log lists every GPU and why any was skipped.
-- If the graphics still cannot start, the game shows an error message and closes,
-  instead of running invisibly in the background with sound.
-
-## Earlier in 2.2.2 Beta
-
-- Anisotropic filtering fixes
-  ([#4](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/issues/4)) and
-  no more per-frame swapchain rebuilds, a likely cause of stutter on AMD
-  ([#5](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/issues/5)).
+- Mission 01 no longer drops into slow motion in the cockpit and chase views when
+  the large island is on screen
+  ([#9](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/issues/9)).
+  The picture is unchanged.
+- If the graphics card stops drawing, the game now shows an error message and closes
+  instead of leaving a black window. The log also records more detail about the
+  graphics card and when the first frame was shown.
+- **Known issue:** the black screen at launch some players see
+  ([#10](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/issues/10)) is
+  still being investigated and may still happen in this version. If you get it,
+  please attach `last-play.log` from the game folder to that issue.
+- The installer is built differently to reduce antivirus false positives
+  ([#7](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/issues/7),
+  [#11](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/issues/11)). Some
+  antivirus programs may still warn about it because it is unsigned. The download
+  is larger because its contents are no longer compressed. See
+  [antivirus warnings](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/blob/main/docs/antivirus.md).
 
 ## Included fixes and defaults
 

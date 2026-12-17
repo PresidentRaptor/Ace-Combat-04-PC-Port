@@ -27,7 +27,7 @@ python packaging/ac4/installer/build_release.py
 Requires .NET Framework's `Framework64/v4.0.30319/csc.exe`, the normal
 `build/gcc/ac4.exe` and compiled shaders, and UCRT64 DLLs/licenses from
 `C:/msys64/ucrt64` (override with `AC4_UCRT_DIR`). No third-party installer
-compiler is required. `build/release/2.2.4-beta/` receives the installer,
+compiler is required. `build/release/2.2.5-beta/` receives the installer,
 SHA256SUMS.txt, local payload ZIP and file manifest. The payload ZIP is stored
 without compression so antivirus engines can inspect the embedded runtime; do not
 switch it back to deflate or pack the installer (see `docs/antivirus.md`). Only the installer and
