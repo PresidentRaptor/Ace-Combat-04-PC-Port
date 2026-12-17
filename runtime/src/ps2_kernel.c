@@ -179,12 +179,19 @@ int ps2_kernel_on_ee_thread(void) {
     return current_tid == self;
 }
 
+/* Delivers the blanks that are waiting now, not the ones that arrive meanwhile.
+   A delivery presents, and can wait a whole field for a renderer held to the
+   display's rate; looping until none were left then never returned to the game,
+   a black screen at launch (#10).  One late blank is kept so the game still runs
+   at the renderer's rate, the rest count as missed: carried over, they would
+   make every wait cost several fields. */
 static int run_pending_vblanks(int owner) {
     int did = 0;
+    u32 n, left;
     if (in_intr) return 0;
     if (current_tid != owner) return 0;
-    while (__atomic_load_n(&vblank_pending, __ATOMIC_RELAXED)
-           && !kernel_exit_requested) {
+    for (n = __atomic_load_n(&vblank_pending, __ATOMIC_RELAXED);
+         n && !kernel_exit_requested; n--) {
         __atomic_fetch_sub(&vblank_pending, 1, __ATOMIC_ACQ_REL);
         current_tid = TID_INTR;
         in_intr = 1;
@@ -194,6 +201,11 @@ static int run_pending_vblanks(int owner) {
         in_intr = 0;
         current_tid = owner;
         did = 1;
+    }
+    left = __atomic_load_n(&vblank_pending, __ATOMIC_RELAXED);
+    if (did && left > 1u) {   /* only this side subtracts, under ee_lock */
+        __atomic_fetch_sub(&vblank_pending, left - 1u, __ATOMIC_ACQ_REL);
+        __atomic_fetch_add(&vblank_missed, left - 1u, __ATOMIC_RELAXED);
     }
     return did;
 }
