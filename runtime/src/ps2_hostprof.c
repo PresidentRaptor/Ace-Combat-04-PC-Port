@@ -17,6 +17,8 @@ static HANDLE hp_target;
 static volatile int hp_running;
 static pthread_t hp_thread;
 static char hp_who[32];
+static u64 hp_from;   /* PS2_PROFILE_HOST_FROM: first vertical blank sampled */
+u64 ps2_kernel_vblank_count(void);
 
 static void hp_record(u64 rip) {
     u32 i = (u32)((rip * 0x9E3779B97F4A7C15ull) >> (64 - HP_BITS));
@@ -41,6 +43,7 @@ static void *hp_main(void *unused) {
         } else {
             Sleep(1);
         }
+        if (hp_from && ps2_kernel_vblank_count() < hp_from) continue;
         if (SuspendThread(hp_target) == (DWORD)-1) continue;
         memset(&c, 0, sizeof c);
         c.ContextFlags = CONTEXT_CONTROL;
@@ -61,6 +64,8 @@ void ps2_host_prof_attach(const char *who) {
         ps2_log("host profile: cannot open the %s thread", who);
         return;
     }
+    {   const char *from = getenv("PS2_PROFILE_HOST_FROM");
+        hp_from = from ? strtoull(from, NULL, 0) : 0; }
     snprintf(hp_who, sizeof hp_who, "%s", who);
     hp_running = 1;
     if (pthread_create(&hp_thread, NULL, hp_main, NULL) != 0) {

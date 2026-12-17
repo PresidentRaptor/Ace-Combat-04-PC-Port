@@ -93,6 +93,27 @@ set(IMGUI_SOURCES
 set_source_files_properties(${IMGUI_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
 list(APPEND RUNTIME_SOURCES ${IMGUI_SOURCES})
 
+# VU1 microprograms compiled to C from the game image (tools/vurecomp); ps2_vu.c
+# includes the result and interprets whatever it does not cover.  Without it
+# every vertex is interpreted, which costs several ms a frame over land.
+option(PS2_VU1_RECOMP "compile the game's VU1 microprograms" ON)
+if(PS2_VU1_RECOMP)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  set(VU1_DIR "${CMAKE_BINARY_DIR}/vu1")
+  file(MAKE_DIRECTORY "${VU1_DIR}")
+  file(GLOB VURECOMP_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tools/vurecomp/*.py")
+  add_custom_command(
+    OUTPUT "${VU1_DIR}/ps2_vu1_progs.inc"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/vurecomp"
+            --image "${GEN_DIR}/ps2_image.bin" -o "${VU1_DIR}/ps2_vu1_progs.inc"
+    DEPENDS "${GEN_DIR}/ps2_image.bin" ${VURECOMP_SOURCES}
+    COMMENT "vurecomp: VU1 microprograms")
+  add_custom_target(vu1_progs DEPENDS "${VU1_DIR}/ps2_vu1_progs.inc")
+  set_source_files_properties(runtime/src/ps2_vu.c PROPERTIES
+    COMPILE_DEFINITIONS "PS2_VU1_RECOMP=1"
+    OBJECT_DEPENDS "${VU1_DIR}/ps2_vu1_progs.inc")
+endif()
+
 add_executable(${PS2_EXE} ${RUNTIME_SOURCES} ${GENERATED_SOURCES})
 target_include_directories(${PS2_EXE} PRIVATE runtime/include "${GEN_DIR}"
                                        ${IMGUI_DIR} ${IMGUI_DIR}/backends
@@ -149,10 +170,14 @@ if(PS2_DIAG)
 endif()
 if(WIN32)
   enable_language(RC)
+  set(AC4_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/runtime/ac4.ico")
+  # Regenerate the resource script on an icon-only change, even if the path is unchanged.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AC4_APP_ICON}")
+  file(SHA256 "${AC4_APP_ICON}" AC4_APP_ICON_SHA256)
   # Version resource for ac4.exe. Keep in step with the installer version
   # (docs/maintaining.md); antivirus heuristics distrust PEs without one.
-  set(AC4_VERSION_NUMBERS "2,2,3,0")
-  set(AC4_VERSION_TEXT "2.2.3-beta")
+  set(AC4_VERSION_NUMBERS "2,2,4,0")
+  set(AC4_VERSION_TEXT "2.2.4-beta")
   configure_file(runtime/ac4.rc.in "${CMAKE_CURRENT_BINARY_DIR}/ac4.rc" @ONLY)
   target_sources(${PS2_EXE} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/ac4.rc")
 endif()
@@ -216,6 +241,12 @@ endforeach()
 add_custom_target(shaders ALL DEPENDS ${SPV_FILES})
 add_dependencies(${PS2_EXE} shaders)
 add_dependencies(gsreplay shaders)
+if(PS2_VU1_RECOMP)
+  add_dependencies(${PS2_EXE} vu1_progs)
+  add_dependencies(gsreplay vu1_progs)
+  target_include_directories(${PS2_EXE} PRIVATE "${VU1_DIR}")
+  target_include_directories(gsreplay PRIVATE "${VU1_DIR}")
+endif()
 
 include(CheckCSourceCompiles)
 set(CMAKE_REQUIRED_FLAGS "-std=c23")

@@ -1,8 +1,8 @@
-# Ace Combat 04 PC Port 2.2.3 Beta
+# Ace Combat 04 PC Port 2.2.4 Beta
 
-This public beta fixes startup on PCs where the game window appeared and then
-vanished while the game kept running in the background, seen on a laptop with
-AMD graphics. Download **Ace-Combat-04-PC-Port-2.2.3-beta-Setup.exe** and select
+This public beta replaces the old application icon, a redrawn ISAF emblem,
+with an original blue "04" icon so the release contains no artwork from the
+game. Gameplay is unchanged from 2.2.3. Download **Ace-Combat-04-PC-Port-2.2.4-beta-Setup.exe** and select
 your unmodified USA ISO (SLUS-20152). Setup verifies the executable inside the
 disc, creates the game folder, imports the ISO and local memory image, and offers
 a desktop shortcut. No ISO or extracted game assets are included in the download.
@@ -45,7 +45,7 @@ it does not provide a publisher signature.
   downward chase-view framebuffer effects.
 - Startup audio staging-buffer fix, confirmed in normal play.
 - High/3x rendering, UI smoothing and FXAA enabled; original game textures.
-- ISAF application icon, bundled shaders/DLLs, and project/third-party licenses.
+- Original 04 application icon, bundled shaders/DLLs, and project/third-party licenses.
 - AC4 mod API naming with legacy compatibility aliases.
 
 ## Validation and coverage

@@ -13,10 +13,11 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
-VERSION = '2.2.3-beta'
+VERSION = '2.2.4-beta'
 BUILD = ROOT / 'build/gcc'
 OUT = ROOT / 'build/release' / VERSION
 STAGE = OUT / 'payload'
+APP_ICON = ROOT / 'runtime/ac4.ico'
 CSC = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 UCRT = Path(os.environ.get('AC4_UCRT_DIR', 'C:/msys64/ucrt64'))
 
@@ -67,7 +68,7 @@ def main():
         'AC4 changes: https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port\n'
         'See the accompanying project and third-party license files.\n', encoding='utf-8')
     compile_cs(STAGE / 'Ace Combat 04.exe', [HERE.parent / 'launcher/Launcher.cs'],
-               '/target:winexe', '/win32icon:' + str(ROOT / 'runtime/ac4.ico'))
+               '/target:winexe', '/win32icon:' + str(APP_ICON))
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     (STAGE / 'release.json').write_text(json.dumps({'version': VERSION, 'commit': commit,
         'game': 'SLUS-20152', 'memory_image_included': False}, indent=2) + '\n', encoding='utf-8')
@@ -87,7 +88,7 @@ def main():
             archive.write(file, file.relative_to(STAGE).as_posix())
     setup = OUT / ('Ace-Combat-04-PC-Port-' + VERSION + '-Setup.exe')
     compile_cs(setup, [HERE / 'InstallerCore.cs', HERE / 'Setup.cs'], '/target:winexe',
-               '/win32icon:' + str(ROOT / 'runtime/ac4.ico'),
+               '/win32icon:' + str(APP_ICON),
                '/win32manifest:' + str(HERE / 'setup.manifest'),
                '/resource:' + str(payload) + ',payload.zip')
     (OUT / 'SHA256SUMS.txt').write_text(hashlib.sha256(setup.read_bytes()).hexdigest() +

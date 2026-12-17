@@ -1142,13 +1142,8 @@ static void vu_watch_hit(const ps2_vu *vu, u32 pc) {
     }
 }
 
-#if defined(__has_include)
-#  if __has_include("ps2_vu1_progs.inc")
-#    define VU1_HAVE_RECOMP 1
-#  endif
-#endif
-
-#ifdef VU1_HAVE_RECOMP
+#ifdef PS2_VU1_RECOMP      /* CMakeLists.txt, which also generates the file */
+#define VU1_HAVE_RECOMP 1
 #include "ps2_vu1_progs.inc"
 #endif
 
@@ -1179,17 +1174,18 @@ static u32 vu1_memo_n;
 static u64 vu1_memo_hits, vu1_memo_misses;
 
 #ifdef VU1_HAVE_RECOMP
+/* Mirrors signature() in tools/vurecomp/emit.py. */
 static int vu1_sig_match(const u8 *m, int i) {
     const unsigned short *pcs = vu1_recomp_table[i].pc;
-    const unsigned int *w = vu1_recomp_table[i].w;
     unsigned k, n = vu1_recomp_table[i].npairs;
+    u64 h = 0xCBF29CE484222325ull;
     for (k = 0; k < n; k++) {
-        u32 lo, up;
-        memcpy(&lo, m + pcs[k], 4);
-        memcpy(&up, m + pcs[k] + 4, 4);
-        if (lo != w[2 * k] || up != w[2 * k + 1]) return 0;
+        u32 w[2];
+        memcpy(w, m + pcs[k], 8);
+        h = (h ^ w[0]) * 0x100000001B3ull;
+        h = (h ^ w[1]) * 0x100000001B3ull;
     }
-    return 1;
+    return h == vu1_recomp_table[i].sig;
 }
 #endif
 
@@ -1338,6 +1334,20 @@ static int vu1_snap_diff(const vu1_snap *a, const vu1_snap *b, u32 start) {
     DIFF("%08X", "status", a->status, b->status);
     DIFF("%08X", "clip", a->clip, b->clip);
     DIFF("%08X", "tpc", a->tpc, b->tpc);
+    for (i = 0; i < 4; i++) {
+        DIFF("%08X", "ACC", a->acc.u[i], b->acc.u[i]);
+        DIFF("%d", "flag slot", a->fpipe[i].valid, b->fpipe[i].valid);
+        if (a->fpipe[i].valid) {
+            DIFF("%08X", "pending MAC", a->fpipe[i].mac, b->fpipe[i].mac);
+            DIFF("%08X", "pending status", a->fpipe[i].status, b->fpipe[i].status);
+        }
+    }
+    if (memcmp(&a->q, &b->q, 4) || memcmp(&a->p, &b->p, 4)
+        || memcmp(&a->i, &b->i, 4)
+        || (a->q_ready && memcmp(&a->q_pend, &b->q_pend, 4))
+        || (a->p_ready && memcmp(&a->p_pend, &b->p_pend, 4))) {
+        if (!bad++) ps2_log("vu1 VERIFY entry %04X: Q, P or I differ", start);
+    }
     DIFF("%u", "q_ready", a->q_ready, b->q_ready);
     if (memcmp(a->mem, b->mem, sizeof a->mem) != 0) {
         u32 k;

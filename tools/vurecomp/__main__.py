@@ -6,7 +6,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from vurecomp import vudec
+from vurecomp import mpg, vudec
 from vurecomp.cfg import build_cfg
 
 
@@ -90,7 +90,7 @@ def stats(man):
 
 
 def generate(man, out_path):
-    from vurecomp.emit import emit_program, Unsupported
+    from vurecomp.emit import emit_program, signature, Unsupported
 
     bodies, table, skipped = [], [], []
     seen = {}
@@ -110,7 +110,8 @@ def generate(man, out_path):
             continue
         seen[sig] = len(table)
         bodies.append(body)
-        table.append([p["crc"], len(cfg.blocks), p["instructions"], len(reach)])
+        table.append([p["crc"], len(cfg.blocks), p["instructions"], len(reach),
+                      signature(words)])
 
     total = sum(q["instructions"] for q in man["programs"]) or 1
     covered = sum(t[2] for t in table)
@@ -124,8 +125,9 @@ def generate(man, out_path):
                 " * implementations from drifting apart, which is the whole\n"
                 " * premise of checking one against the other.\n"
                 " *\n"
-                " * %d of %d programs lifted, %.1f%% of measured interpreted work.\n"
-                % (len(table), len(man["programs"]), 100.0 * covered / total))
+                " * %d of %d programs lifted, %.1f%% of %s.\n"
+                % (len(table), len(man["programs"]), 100.0 * covered / total,
+                   man.get("weight", "measured interpreted work")))
         for crc, why in skipped:
             f.write(" * skipped %s: %s\n" % (crc[:12], why))
         f.write(" */\n\n")
@@ -137,13 +139,13 @@ def generate(man, out_path):
                 " * emit.py.  npairs is how many pairs must match. */\n"
                 "static const struct {\n"
                 "    const unsigned short *pc;\n"
-                "    const unsigned int *w;\n"
+                "    u64 sig;\n"
                 "    unsigned npairs;\n"
                 "    int (*fn)(ps2_vu *, u32, u32, u32 *, u32 *, u32 *);\n"
                 "} vu1_recomp_table[] = {\n")
-        for crc, nblocks, insns, npairs in table:
-            f.write("    { vu1_sig_pc_%s, vu1_sig_w_%s, %u, vu1_prog_%s },"
-                    "  /* %d blocks */\n" % (crc, crc, npairs, crc, nblocks))
+        for crc, nblocks, insns, npairs, sig in table:
+            f.write("    { vu1_sig_pc_%s, 0x%016Xull, %u, vu1_prog_%s },"
+                    "  /* %d blocks */\n" % (crc, sig, npairs, crc, nblocks))
         f.write("};\n"
                 "#define VU1_RECOMP_N "
                 "((int)(sizeof vu1_recomp_table / sizeof vu1_recomp_table[0]))\n")
@@ -152,7 +154,7 @@ def generate(man, out_path):
     print("  %d programs lifted (%d census images deduplicated onto them), "
           "%d skipped" % (len(table), dropped, len(skipped)))
     print("  %.1f%% of interpreted work covered" % (100.0 * covered / total))
-    for crc, nblocks, insns, npairs in table:
+    for crc, nblocks, insns, npairs, sig in table:
         print("    %s  %4d blocks  %4d pairs  %5.1f%% of work"
               % (crc[:12], nblocks, npairs, 100.0 * insns / total))
     for crc, why in skipped:
@@ -164,18 +166,27 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="vurecomp")
     ap.add_argument("--programs", default="out/vu_programs",
                     help="directory holding manifest.json (default %(default)s)")
+    ap.add_argument("--image", metavar="FILE",
+                    help="take the programs from the game's memory image "
+                         "(generated/ps2_image.bin) instead of a census")
     ap.add_argument("--decode-check", action="store_true")
     ap.add_argument("--stats", action="store_true")
     ap.add_argument("-o", "--output", metavar="FILE",
                     help="generate the C include for ps2_vu.c")
     args = ap.parse_args(argv)
 
-    if not os.path.exists(os.path.join(args.programs, "manifest.json")):
-        raise SystemExit(
-            "No census at %s/manifest.json.\n"
-            "Record one by running the game with PS2_VU_CENSUS=1 set."
-            % args.programs)
-    man = load(args.programs)
+    if args.image:
+        with open(args.image, "rb") as f:
+            man = mpg.manifest(f.read())
+        if not man["programs"]:
+            raise SystemExit("No VU1 microprograms found in %s." % args.image)
+    else:
+        if not os.path.exists(os.path.join(args.programs, "manifest.json")):
+            raise SystemExit(
+                "No census at %s/manifest.json.\n"
+                "Record one by running the game with PS2_VU_CENSUS=1 set."
+                % args.programs)
+        man = load(args.programs)
 
     rc = 0
     if args.decode_check:
