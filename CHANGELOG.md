@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Movie sound no longer skips and repeats in the intro and story cutscenes (#5). It was read by
+  the audio device on the PC's clock, so when the game fell behind real time, or the device
+  asked for a large block at once, playback ran into the part the game had not refilled yet. It
+  is now read once a field on the game's clock and queued for the device, as on the console.
+  A game that falls behind gives a short silence instead, and the log counts these waits.
+
 ## 2.2.5 Beta
 
 [Release and installer](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/releases/tag/v2.2.5-beta)

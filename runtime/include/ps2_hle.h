@@ -68,6 +68,7 @@ void ps2_ac4_report(void);
 void ps2_ac4_iop_fill(u32 addr, u32 size);
 void ps2_ac4_vag_mix(s16 *out, u32 n);
 void ps2_ac4_snd_mix(s16 *out, u32 n);
+void ps2_ac4_field_tick(void);
 void ps2_libpad_report(void);
 
 void ps2_ipu_init(void);
