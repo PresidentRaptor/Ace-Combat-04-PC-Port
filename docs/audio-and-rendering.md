@@ -28,6 +28,38 @@ plus `PS2_AUDIO_STEMS=1` writes cumulative stereo 48-kHz signed-16 raw taps:
 AutoDMA. Local game audio is excluded from Git. `PS2_AC4_AUDIO_TRACE=1` reports
 queued metadata at stream begin; `PS2_SPU2_TRACE=1` also reports keyed voices.
 
+## Movie sound pacing (#5)
+
+Movies stream 16-bit PCM through the core 0 data input (AutoDMA): the game fills
+one half of an IOP ring while the other half plays, and learns which half is
+playing from the sound driver's reply once a field. The ring used to be read by
+the audio callback on the device's clock. When the game ran behind real time
+(dropped fields), or the device asked for a block larger than a half, the read
+position passed the half the game had not refilled yet. Old audio played again
+and new audio was cut short, which sounded like fast-forward.
+
+`ps2_ac4_field_tick` now reads 800.8 frames of the ring (48000 / 59.94) at each
+delivered field, on the game's thread, into a queue of up to 16384 frames. The
+callback plays from the queue once it holds two fields, or the device's block
+plus one field. If the game falls behind, the device gets silence and the queue
+fills again before playing; a queue far ahead after a stall is trimmed. The
+shutdown report logs both counts. `tools/test_ac4_movie_audio.py` simulates the
+movie player and shows the old path repeating audio while the new one never
+repeats or skips.
+
+That alone did not stop the skipping in the intro. ryriboltti traced the real
+cause with `PS2_TRACE_MPEG=1`: in 30 s the movie player loaded 27 blocks holding
+54 s of sound. The movie tick at 002141E8 decodes one picture per call and the
+game sets no limit of its own, so on a PC the video ran about 1.8 times too fast,
+and the player reloaded a block buffer while its sound was still playing. The
+entry hook `ps2_ac4_movie_tick` (in `config/ac4/hooks.json`) now holds that tick
+to one picture every two fields, the 30 fps in the movie headers, while AutoDMA
+sound is streaming. Its deadline advances from the last one, so a slow picture is
+made up, and the wait is bounded so a missing field can't hang the game. Their
+test showed 5976 pictures over 199.4 s (29.97 fps), no dropped fields and no
+queue gaps, and the skipping was gone. The shutdown report logs how many pictures
+were held.
+
 ## Downward-view 4:3 remnants
 
 The dive capture exposed a Z-zero PSMT8H haze/alpha-feedback sprite treated as

@@ -26,8 +26,10 @@
 #include "ps2_hle.h"
 #include <math.h>
 #include <pthread.h>
+#include <time.h>
 
 u64  ps2_kernel_vblank_count(void);
+void ps2_kernel_poll_vblank(void);
 int  ps2_audio_running(void);
 void ps2_spu2_write(u32 dst, u32 iop_src, u32 size);
 void ps2_spu2_key_on(u32 i, u32 ssa, u32 lsax, u32 pitch,
@@ -109,9 +111,105 @@ static void snd_run(s16 *out, u32 n) {
     }
 }
 
+/* Movie sound (#5).  The ring is read on the game's own clock, once a field,
+   and the audio device plays what was read from a short queue.  It used to be
+   read by the audio device as it asked for sound.  Whenever the game ran
+   behind real time (dropped fields), or the device asked for a large block at
+   once, the read position passed the half the game had not refilled yet: the
+   old half played again and the new audio was cut short, which sounded like
+   fast-forward.  On the console the SPU2 and the game share one clock, and
+   this keeps them on one clock here too.  If the game falls behind now, the
+   device gets a short silence instead of skipped and repeated audio. */
+#define SND_FIFO_FRAMES   16384u    /* power of two, about 340 ms */
+#define SND_FIELD_FRAMES  801u      /* 48000 / 59.94 = 800.8, rounded up */
+static s16 snd_fifo[SND_FIFO_FRAMES * 2u];
+static u32 snd_fifo_rd, snd_fifo_wr;    /* frame counters, wrap freely */
+static u32 snd_field_acc;               /* fifths of a frame carried over */
+static u32 snd_prime_frames = 2u * SND_FIELD_FRAMES;
+static int snd_priming = 1;
+static u64 snd_fifo_gaps, snd_fifo_trimmed;
+
+static u32 snd_fifo_level(void) { return snd_fifo_wr - snd_fifo_rd; }
+
+static void snd_fifo_reset(void) {
+    snd_fifo_rd = snd_fifo_wr = 0;
+    snd_priming = 1;
+}
+
+/* one field of guest time: 800.8 frames at 59.94 Hz, as 4004/5 */
+static u32 snd_field_frames(void) {
+    u32 n;
+    snd_field_acc += 4004u;
+    n = snd_field_acc / 5u;
+    snd_field_acc %= 5u;
+    return n;
+}
+
+static void snd_field(int to_device) {
+    s16 buf[SND_FIELD_FRAMES * 2u];
+    u32 n = snd_field_frames();
+    if (!snd.streaming || !snd.samples) return;
+    if (!to_device) { snd_run(NULL, n); return; }
+    memset(buf, 0, sizeof buf);
+    snd_run(buf, n);
+    if (snd_fifo_level() + n > SND_FIFO_FRAMES) {
+        /* the device stopped taking sound: drop the oldest */
+        u32 drop = snd_fifo_level() + n - SND_FIFO_FRAMES;
+        snd_fifo_rd += drop;
+        snd_fifo_trimmed += drop;
+    }
+    for (u32 k = 0; k < n; k++) {
+        u32 at = (snd_fifo_wr + k) & (SND_FIFO_FRAMES - 1u);
+        snd_fifo[2u * at]      = buf[2u * k];
+        snd_fifo[2u * at + 1u] = buf[2u * k + 1u];
+    }
+    snd_fifo_wr += n;
+}
+
+/* the audio device wants n frames: mix what the game has read */
+static void snd_fifo_mix(s16 *out, u32 n) {
+    u32 have, take;
+    /* a device that asks for big blocks needs that much queued first */
+    if (n + SND_FIELD_FRAMES > snd_prime_frames)
+        snd_prime_frames = n + SND_FIELD_FRAMES < SND_FIFO_FRAMES / 2u
+                         ? n + SND_FIELD_FRAMES : SND_FIFO_FRAMES / 2u;
+    have = snd_fifo_level();
+    if (snd_priming) {
+        if (have < snd_prime_frames) return;
+        snd_priming = 0;
+    }
+    if (have > snd_prime_frames + n + 4u * SND_FIELD_FRAMES) {
+        /* after a stall, catch up rather than stay late; a queue that only
+           holds the device's next block plus the margin is normal */
+        u32 drop = have - snd_prime_frames;
+        snd_fifo_rd += drop;
+        snd_fifo_trimmed += drop;
+        have -= drop;
+    }
+    take = have < n ? have : n;
+    for (u32 k = 0; k < take; k++) {
+        u32 at = (snd_fifo_rd + k) & (SND_FIFO_FRAMES - 1u);
+        out[2u * k]      = snd_clamp(out[2u * k] + snd_fifo[2u * at]);
+        out[2u * k + 1u] = snd_clamp(out[2u * k + 1u] + snd_fifo[2u * at + 1u]);
+    }
+    snd_fifo_rd += take;
+    if (take < n && snd.streaming) {
+        /* the game fell behind: wait for a full queue again */
+        snd_fifo_gaps++;
+        snd_priming = 1;
+    }
+}
+
 void ps2_ac4_snd_mix(s16 *out, u32 n) {
     pthread_mutex_lock(&snd_lock);
-    snd_run(out, n);
+    snd_fifo_mix(out, n);
+    pthread_mutex_unlock(&snd_lock);
+}
+
+/* every delivered vertical blank, on the game's thread */
+void ps2_ac4_field_tick(void) {
+    pthread_mutex_lock(&snd_lock);
+    snd_field(ps2_audio_running());
     pthread_mutex_unlock(&snd_lock);
 }
 
@@ -132,6 +230,7 @@ static void snd_transfer(u32 src, u32 dst, u32 size, u32 seq) {
         snd.samples = size / (2u * SND_ADMA_BLOCK) * 256u;
         snd.sample = 0;
         snd.result = 0;
+        snd_fifo_reset();
         snd_streams++;
         ps2_log("ac4-sound: AutoDMA stream from IOP %06X, %u-byte ring", src, size);
     } else {
@@ -213,6 +312,7 @@ static int sound_rpc(ps2_ctx *ctx, u32 fno, u32 send, int ssize,
         memset(snd_voice, 0, sizeof snd_voice);
         snd.seq_req = snd.seq_done = 1;     /* the EE starts its state at 1 */
         snd.vol_l = snd.vol_r = 0x7FFF;
+        snd_fifo_reset();
     } else if (fno == 1 && send && ssize >= 4) {
         u32 n = ps2_r32(send), off = 4;
         for (u32 k = 0; k < n; k++) {
@@ -252,7 +352,6 @@ static int sound_rpc(ps2_ctx *ctx, u32 fno, u32 send, int ssize,
             off += (u32)size;
         }
     }
-    if (!ps2_audio_running()) snd_run(NULL, 48000u / 60u);
     if (recv && rsize >= 16 + 8 + 48) {
         ps2_w32(recv + 0, 2);
         ps2_w32(recv + 4, SND_REPLY_TRANS);
@@ -613,6 +712,36 @@ void ps2_ac4_services_register(void) {
     ps2_rpc_register(AC4_VAG_SID, vag_rpc, "ac4-vag");
 }
 
+/* Entry hook on 002141E8, the movie tick (#5).  Each call decodes one picture
+   and no limit was found in the game: presumably the work itself took a console
+   two fields, giving the 30 fps in the movie headers.  Here it often fits in
+   one, so the video ran through its blocks in about half the time their sound
+   lasts and loaded new blocks over sound that had not played yet.  Hold each
+   call until two fields after the one before.  The deadline advances from the
+   last deadline, so one slow picture is made up and does not add delay. */
+static u64 movie_ticks, movie_waits;
+
+void ps2_ac4_movie_tick(ps2_ctx *ctx) {
+    static u64 due;
+    u64 now = ps2_kernel_vblank_count();
+    int streaming;
+    (void)ctx;
+    pthread_mutex_lock(&snd_lock);
+    streaming = snd.streaming;
+    pthread_mutex_unlock(&snd_lock);
+    if (!streaming) { due = 0; return; }
+    movie_ticks++;
+    if (!due || now > due + 4u) due = now;      /* a new movie, or a stall */
+    if (now < due) movie_waits++;
+    /* bounded, so a field that never comes cannot hang the game here */
+    for (int n = 0; n < 100 && ps2_kernel_vblank_count() < due; n++) {
+        struct timespec ts = {0, 1000000};
+        nanosleep(&ts, NULL);
+        ps2_kernel_poll_vblank();               /* delivers waiting fields */
+    }
+    due += 2u;
+}
+
 void ps2_ac4_report(void) {
     if (snd_calls)
         ps2_log("ac4: sound driver %llu calls, %llu bank uploads (%llu KB), "
@@ -622,6 +751,13 @@ void ps2_ac4_report(void) {
                 (unsigned long long)(snd_upload_bytes >> 10),
                 (unsigned long long)snd_streams, snd_stream_samples / 48000.0,
                 (unsigned long long)snd_keyons);
+    if (snd_fifo_gaps || snd_fifo_trimmed)
+        ps2_log("ac4: movie sound waited for the game %llu times, "
+                "%.2f s dropped to catch up",
+                (unsigned long long)snd_fifo_gaps, snd_fifo_trimmed / 48000.0);
+    if (movie_ticks)
+        ps2_log("ac4: movie pacing: %llu pictures, %llu held to 30 fps",
+                (unsigned long long)movie_ticks, (unsigned long long)movie_waits);
     if (vag_calls)
         ps2_log("ac4: vag %llu calls (%llu streams, %.1f s streamed, %llu underruns)",
                 (unsigned long long)vag_calls, (unsigned long long)vag_starts,

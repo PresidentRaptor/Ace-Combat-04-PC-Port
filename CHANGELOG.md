@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Movie sound no longer skips and repeats in the intro and story cutscenes (#5). It was read by
+  the audio device on the PC's clock, so when the game fell behind real time, or the device
+  asked for a large block at once, playback ran into the part the game had not refilled yet. It
+  is now read once a field on the game's clock and queued for the device, as on the console.
+  A game that falls behind gives a short silence instead, and the log counts these waits.
+- Movies play at their own 30 frames a second while their sound is streaming (#5). The game's
+  movie tick decodes one picture per call with no limit of its own, and on a PC that often fit
+  in one field, so the video ran about 1.8 times too fast and loaded new movie blocks over sound
+  that had not played yet. An entry hook now holds it to one picture every two fields. Found and
+  tested on Windows with a Radeon RX 9070 XT by ryriboltti.
+
 ## 2.2.5 Beta
 
 [Release and installer](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port/releases/tag/v2.2.5-beta)
