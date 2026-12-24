@@ -26,8 +26,10 @@
 #include "ps2_hle.h"
 #include <math.h>
 #include <pthread.h>
+#include <time.h>
 
 u64  ps2_kernel_vblank_count(void);
+void ps2_kernel_poll_vblank(void);
 int  ps2_audio_running(void);
 void ps2_spu2_write(u32 dst, u32 iop_src, u32 size);
 void ps2_spu2_key_on(u32 i, u32 ssa, u32 lsax, u32 pitch,
@@ -710,6 +712,36 @@ void ps2_ac4_services_register(void) {
     ps2_rpc_register(AC4_VAG_SID, vag_rpc, "ac4-vag");
 }
 
+/* Entry hook on 002141E8, the movie tick (#5).  Each call decodes one picture
+   and no limit was found in the game: presumably the work itself took a console
+   two fields, giving the 30 fps in the movie headers.  Here it often fits in
+   one, so the video ran through its blocks in about half the time their sound
+   lasts and loaded new blocks over sound that had not played yet.  Hold each
+   call until two fields after the one before.  The deadline advances from the
+   last deadline, so one slow picture is made up and does not add delay. */
+static u64 movie_ticks, movie_waits;
+
+void ps2_ac4_movie_tick(ps2_ctx *ctx) {
+    static u64 due;
+    u64 now = ps2_kernel_vblank_count();
+    int streaming;
+    (void)ctx;
+    pthread_mutex_lock(&snd_lock);
+    streaming = snd.streaming;
+    pthread_mutex_unlock(&snd_lock);
+    if (!streaming) { due = 0; return; }
+    movie_ticks++;
+    if (!due || now > due + 4u) due = now;      /* a new movie, or a stall */
+    if (now < due) movie_waits++;
+    /* bounded, so a field that never comes cannot hang the game here */
+    for (int n = 0; n < 100 && ps2_kernel_vblank_count() < due; n++) {
+        struct timespec ts = {0, 1000000};
+        nanosleep(&ts, NULL);
+        ps2_kernel_poll_vblank();               /* delivers waiting fields */
+    }
+    due += 2u;
+}
+
 void ps2_ac4_report(void) {
     if (snd_calls)
         ps2_log("ac4: sound driver %llu calls, %llu bank uploads (%llu KB), "
@@ -723,6 +755,9 @@ void ps2_ac4_report(void) {
         ps2_log("ac4: movie sound waited for the game %llu times, "
                 "%.2f s dropped to catch up",
                 (unsigned long long)snd_fifo_gaps, snd_fifo_trimmed / 48000.0);
+    if (movie_ticks)
+        ps2_log("ac4: movie pacing: %llu pictures, %llu held to 30 fps",
+                (unsigned long long)movie_ticks, (unsigned long long)movie_waits);
     if (vag_calls)
         ps2_log("ac4: vag %llu calls (%llu streams, %.1f s streamed, %llu underruns)",
                 (unsigned long long)vag_calls, (unsigned long long)vag_starts,
